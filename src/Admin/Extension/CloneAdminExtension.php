@@ -2,14 +2,15 @@
 
 namespace Jorrit\SonataCloneActionBundle\Admin\Extension;
 
-use Doctrine\Common\Util\ClassUtils;
 use Doctrine\ORM\EntityManagerInterface;
 use Gedmo\Translatable\Entity\MappedSuperclass\AbstractPersonalTranslation;
 use Gedmo\Translatable\TranslatableListener;
 use Jorrit\SonataCloneActionBundle\Controller\CloneController;
 use RuntimeException;
 use Sonata\AdminBundle\Admin\AbstractAdminExtension;
+use Sonata\AdminBundle\Admin\AdminExtensionInterface;
 use Sonata\AdminBundle\Admin\AdminInterface;
+use Sonata\AdminBundle\BCLayer\BCHelper;
 use Sonata\AdminBundle\Datagrid\ListMapper;
 use Sonata\AdminBundle\Form\FormMapper;
 use Sonata\AdminBundle\Route\RouteCollectionInterface;
@@ -17,6 +18,11 @@ use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\PropertyAccess\PropertyAccess;
 use Symfony\Component\PropertyInfo\PropertyListExtractorInterface;
 
+/**
+ * @phpstan-template T of object
+ *
+ * @template-extends AbstractAdminExtension<T>
+ */
 class CloneAdminExtension extends AbstractAdminExtension
 {
     public const string REQUEST_ATTRIBUTE = '_clone_subject';
@@ -50,7 +56,7 @@ class CloneAdminExtension extends AbstractAdminExtension
         }
 
         $subject = $request->attributes->get(self::REQUEST_ATTRIBUTE);
-        $subjectclass = ClassUtils::getClass($subject);
+        $subjectclass = BCHelper::getClass($subject);
 
         $idfields = $admin->getModelManager()->getIdentifierFieldNames($subjectclass);
         $propertyAccessor = PropertyAccess::createPropertyAccessor();
@@ -80,7 +86,7 @@ class CloneAdminExtension extends AbstractAdminExtension
     /**
      * Store id of subject as hidden field so it can be read in prePersist().
      *
-     * @param FormMapper $form
+     * @param FormMapper<T> $form
      */
     public function configureFormFields(FormMapper $form): void
     {
@@ -108,7 +114,7 @@ class CloneAdminExtension extends AbstractAdminExtension
     /**
      * Copy translations before persisting.
      *
-     * @param AdminInterface $admin
+     * @param AdminInterface<T> $admin
      * @param object $object
      */
     public function prePersist(AdminInterface $admin, object $object): void
@@ -120,7 +126,7 @@ class CloneAdminExtension extends AbstractAdminExtension
         $request = $admin->getRequest();
 
         $postValues = $request->request->all($admin->getUniqid());
-        $subjectId = $postValues[$admin->getUniqid()][self::REQUEST_ATTRIBUTE] ?? null;
+        $subjectId = $postValues[self::REQUEST_ATTRIBUTE] ?? null;
         if ($subjectId === null) {
             return;
         }
@@ -137,7 +143,7 @@ class CloneAdminExtension extends AbstractAdminExtension
             throw new RuntimeException(sprintf('unable to find the object with id: %s', $subjectId));
         }
 
-        $subjectclass = ClassUtils::getClass($subject);
+        $subjectclass = BCHelper::getClass($subject);
         $config = $this->translatableListener->getConfiguration($this->entityManager, $subjectclass);
         if (empty($config)) {
             return;
@@ -166,22 +172,16 @@ class CloneAdminExtension extends AbstractAdminExtension
         if ($objectLocale !== $defaultLocale) {
             // Set the locale of $object to the default and set the fields to the original fields.
             $reflectionClass = $meta->getReflectionClass();
-            \assert($reflectionClass !== null);
 
             $localeProperty = $reflectionClass->getProperty($config['locale']);
             $localeProperty->setValue($object, $defaultLocale);
 
             // Handle all translatable fields.
             foreach ($config['fields'] as $fieldName) {
-                $fieldProperty = $meta->getPropertyAccessor($fieldName);
-                if ($fieldProperty === null) {
-                    continue;
-                }
-
-                $defaultValue = $fieldProperty->getValue($subject);
+                $defaultValue = $meta->getFieldValue($subject, $fieldName);
 
                 $fieldIsFallback = !empty($config['fallback'][$fieldName]);
-                $translatedFieldValue = $fieldProperty->getValue($object);
+                $translatedFieldValue = $meta->getFieldValue($object, $fieldName);
 
                 if ($fieldIsFallback && $translatedFieldValue === $defaultValue) {
                     $translatedFieldValue = null;
@@ -199,7 +199,7 @@ class CloneAdminExtension extends AbstractAdminExtension
                 }
 
                 // Set the default translation.
-                $fieldProperty->setValue($object, $defaultValue);
+                $meta->setFieldValue($object, $fieldName, $defaultValue);
             }
         }
     }

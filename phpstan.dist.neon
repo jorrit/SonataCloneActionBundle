@@ -1,0 +1,10 @@
+includes:
+    - vendor/phpstan/phpstan/conf/bleedingEdge.neon
+parameters:
+    level: 6
+    reportUnmatchedIgnoredErrors: true
+    paths:
+        - src/
+    ignoreErrors:
+        -
+            message: '!internal class Sonata\\AdminBundle\\BCLayer\\BCHelper!'
